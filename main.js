@@ -225,16 +225,62 @@ document.querySelectorAll('.hero-stat').forEach(stat => statObserver.observe(sta
 // ============================================
 
 const contactForm = document.querySelector('.contact-form');
-contactForm?.addEventListener('submit', (e) => {
+// 10.12.2026: the form used to show "Message Sent!" on a timer and send nothing.
+// Now it posts to /api/contact (Pages Function → remolda.com lead pipeline) and says
+// "sent" only on a real 2xx.
+async function remoldaSend(body) {
+  const r = await fetch('/api/contact', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(Object.assign({ page: location.pathname }, body)),
+  });
+  let j = {};
+  try { j = await r.json(); } catch (_) {}
+  if (!r.ok || j.success === false) throw new Error(j.message || 'send_failed');
+  return j;
+}
+function remoldaNote(form, text, ok) {
+  let n = form.querySelector('.form-status');
+  if (!n) { n = document.createElement('p'); n.className = 'form-status'; n.setAttribute('role', 'status'); n.style.cssText = 'font-size:14px;margin-top:12px;text-align:center;'; form.appendChild(n); }
+  n.style.color = ok ? 'var(--text-primary)' : '#e5484d';
+  n.textContent = text;
+}
+contactForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = contactForm.querySelector('[type="submit"]');
   const orig = btn.textContent;
   btn.textContent = 'Sending...';
   btn.disabled = true;
-  setTimeout(() => {
+  const f = Object.fromEntries(new FormData(contactForm).entries());
+  try {
+    await remoldaSend(Object.assign({ kind: 'contact' }, f));
     btn.textContent = '✓ Message Sent!';
-    setTimeout(() => { btn.textContent = orig; btn.disabled = false; contactForm.reset(); }, 3000);
-  }, 1200);
+    remoldaNote(contactForm, 'Thank you — we have your message and will reply within one business day.', true);
+    contactForm.reset();
+    setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 3000);
+  } catch (err) {
+    btn.textContent = orig;
+    btn.disabled = false;
+    remoldaNote(contactForm, (err && err.message && err.message !== 'send_failed' ? err.message + ' ' : '') + 'If it keeps failing, write to hello@remolda.com.', false);
+  }
+});
+
+const newsletterForm = document.querySelector('form.newsletter-form');
+newsletterForm?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = newsletterForm.querySelector('[type="submit"]');
+  const input = newsletterForm.querySelector('input[type="email"]');
+  const orig = btn.textContent;
+  btn.disabled = true;
+  try {
+    await remoldaSend({ kind: 'newsletter', email: input.value, website: (newsletterForm.querySelector('[name="website"]') || {}).value || '' });
+    btn.textContent = '✓ Subscribed';
+    newsletterForm.reset();
+  } catch (err) {
+    btn.textContent = orig;
+    btn.disabled = false;
+    remoldaNote(newsletterForm, 'Could not subscribe right now. Write to hello@remolda.com.', false);
+  }
 });
 
 // ============================================
